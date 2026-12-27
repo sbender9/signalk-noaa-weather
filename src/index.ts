@@ -53,10 +53,10 @@ export default function (app: any) {
       }
 
       if ( props.loadForcasts === undefined || props.loadForcasts ) {
-        setTimeout(() => {
-          getForecast(props)
-        }, 30000)
         timers.push(
+          setTimeout(() => {
+            getForecast(props)
+          }, 30000),
           setInterval(() => {
             getForecast(props)
           }, (props.forcastInterval || 60 * 60) * 1000)
@@ -298,20 +298,27 @@ export default function (app: any) {
 
   function getForecast (props: any) {
     const position = app.getSelfPath('navigation.position')
-    if (position && position.value) {
-      let url
+    if (props.forcastStation || (position && position.value)) {
+      let point
 
       if (props.forcastStation) {
-        url = api + `/stations/${props.forcastStation}`
+        // the forecast link of a station is only its zone, so use its position
+        point = fetch(api + `/stations/${props.forcastStation}`)
+          .then((r: any) => r.json())
+          .then((json: any) => {
+            const [longitude, latitude] = json.geometry.coordinates
+            return { latitude, longitude }
+          })
       } else {
-        url =
-          api +
-          `/points/${position.value.latitude.toFixed(
-            4
-          )},${position.value.longitude.toFixed(4)}`
+        point = Promise.resolve(position.value)
       }
-      app.debug('fetching forecast via %s', url)
-      fetch(url)
+      point
+        .then(({ latitude, longitude }: any) => {
+          const url =
+            api + `/points/${latitude.toFixed(4)},${longitude.toFixed(4)}`
+          app.debug('fetching forecast via %s', url)
+          return fetch(url)
+        })
         .then((r: any) => r.json())
         .then((json: any) => {
           fetch(json.properties.forecast)
@@ -413,6 +420,7 @@ export default function (app: any) {
                   }
                 ]
               })
+              app.setPluginStatus(`forecast retrieved: ${new Date()}`)
             })
             .catch((err: any) => {
               app.error(err)
@@ -423,6 +431,8 @@ export default function (app: any) {
           app.error(err)
           app.setPluginError(err.message)
         })
+    } else {
+      app.setPluginError('no position for forecast')
     }
   }
 
